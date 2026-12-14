@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
     private static final int COLOR_TEXT = Color.parseColor("#1A1A1A");
     private static final int COLOR_SEND = Color.parseColor("#07C160");
     private static final int COLOR_DELETE = Color.parseColor("#E64340");
+    private static final int COLOR_EDIT = Color.parseColor("#1E88E5");
 
     /** 自动缩放的字号搜索范围（sp） */
     private static final float MIN_SIZE_SP = 12f;
@@ -50,6 +51,9 @@ public class MainActivity extends Activity {
     private EditText input;
 
     private TextView probe;
+
+    private Button sendBtn;
+    private FrameLayout editingRow;
 
     private float lastW = -1f;
     private float lastH = -1f;
@@ -197,22 +201,22 @@ public class MainActivity extends Activity {
         bar.addView(input, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button send = new Button(this);
-        send.setText("发送");
-        send.setTextColor(Color.WHITE);
-        send.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        send.setTypeface(send.getTypeface(), Typeface.BOLD);
+        sendBtn = new Button(this);
+        sendBtn.setText("发送");
+        sendBtn.setTextColor(Color.WHITE);
+        sendBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        sendBtn.setTypeface(sendBtn.getTypeface(), Typeface.BOLD);
         GradientDrawable sbg = new GradientDrawable();
         sbg.setColor(COLOR_SEND);
         sbg.setCornerRadius(dp(20));
-        send.setBackground(sbg);
-        send.setPadding((int) dp(18), (int) dp(10), (int) dp(18), (int) dp(10));
-        send.setOnClickListener(v -> sendMessage());
+        sendBtn.setBackground(sbg);
+        sendBtn.setPadding((int) dp(18), (int) dp(10), (int) dp(18), (int) dp(10));
+        sendBtn.setOnClickListener(v -> sendMessage());
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
         slp.leftMargin = (int) dp(8);
-        bar.addView(send, slp);
+        bar.addView(sendBtn, slp);
 
         wrap.addView(bar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -222,6 +226,19 @@ public class MainActivity extends Activity {
 
     private void sendMessage() {
         String t = input.getText().toString().trim();
+        if (editingRow != null) {
+            // 编辑态：把输入栏内容存回原气泡并重算字号
+            if (t.length() == 0) {
+                return;
+            }
+            ((TextView) editingRow.getChildAt(0)).setText(t);
+            cancelEdit();
+            input.setText("");
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
+            refit();
+            return;
+        }
         if (t.length() == 0) {
             return;
         }
@@ -233,7 +250,7 @@ public class MainActivity extends Activity {
         refit();
     }
 
-    /** 新增一条绿色气泡消息（微信绿）；长按气泡弹出删除按钮 */
+    /** 新增一条绿色气泡消息（微信绿）；长按气泡弹出「编辑 / 删除」菜单 */
     private void addMessage(String text) {
         placeholder.setVisibility(View.GONE);
         messageColumn.setVisibility(View.VISIBLE);
@@ -246,18 +263,40 @@ public class MainActivity extends Activity {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         tv.setPadding((int) dp(PAD_BUBBLE_H), (int) dp(PAD_BUBBLE_V),
                 (int) dp(PAD_BUBBLE_H), (int) dp(PAD_BUBBLE_V));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(COLOR_BUBBLE);
-        bg.setCornerRadius(dp(10));
-        tv.setBackground(bg);
+        tv.setBackground(bubbleBg());
         tv.setOnLongClickListener(v -> {
-            toggleDelete(row);
+            toggleMenu(row);
             return true;
         });
-        tv.setOnClickListener(v -> hideAllDelete());
+        tv.setOnClickListener(v -> {
+            if (editingRow == row) {
+                cancelEdit();
+            }
+            hideAllMenus();
+        });
         row.addView(tv, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT));
+
+        // 长按菜单：编辑 + 删除 两个按钮并排
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setVisibility(View.GONE);
+
+        Button edit = new Button(this);
+        edit.setText("编辑");
+        edit.setTextColor(Color.WHITE);
+        edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        edit.setTypeface(edit.getTypeface(), Typeface.BOLD);
+        GradientDrawable ebg = new GradientDrawable();
+        ebg.setColor(COLOR_EDIT);
+        ebg.setCornerRadius(dp(14));
+        edit.setBackground(ebg);
+        edit.setPadding((int) dp(14), (int) dp(6), (int) dp(14), (int) dp(6));
+        edit.setOnClickListener(v -> startEdit(row));
+        actions.addView(edit, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
 
         Button del = new Button(this);
         del.setText("删除");
@@ -269,9 +308,11 @@ public class MainActivity extends Activity {
         dbg.setCornerRadius(dp(14));
         del.setBackground(dbg);
         del.setPadding((int) dp(14), (int) dp(6), (int) dp(14), (int) dp(6));
-        del.setVisibility(View.GONE);
         del.setOnClickListener(v -> {
-            hideAllDelete();
+            if (editingRow == row) {
+                cancelEdit();
+            }
+            hideAllMenus();
             messageColumn.removeView(row);
             if (messageColumn.getChildCount() == 0) {
                 messageColumn.setVisibility(View.GONE);
@@ -279,13 +320,19 @@ public class MainActivity extends Activity {
             }
             refit();
         });
-        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        dlp.leftMargin = (int) dp(8);
+        actions.addView(del, dlp);
+
+        FrameLayout.LayoutParams alp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.END | Gravity.BOTTOM);
-        dlp.rightMargin = (int) dp(10);
-        dlp.bottomMargin = (int) dp(8);
-        row.addView(del, dlp);
+        alp.rightMargin = (int) dp(10);
+        alp.bottomMargin = (int) dp(8);
+        row.addView(actions, alp);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -296,21 +343,73 @@ public class MainActivity extends Activity {
         messageColumn.addView(row, lp);
     }
 
-    /** 切换某条消息的删除按钮显示（同时隐藏其它删除按钮） */
-    private void toggleDelete(FrameLayout row) {
-        View del = row.getChildAt(1);
-        boolean show = del.getVisibility() != View.VISIBLE;
-        hideAllDelete();
+    /** 切换某条消息的长按菜单显示（同时隐藏其它菜单） */
+    private void toggleMenu(FrameLayout row) {
+        View actions = row.getChildAt(1);
+        boolean show = actions.getVisibility() != View.VISIBLE;
+        hideAllMenus();
         if (show) {
-            del.setVisibility(View.VISIBLE);
+            actions.setVisibility(View.VISIBLE);
         }
     }
 
-    private void hideAllDelete() {
+    private void hideAllMenus() {
         for (int i = 0; i < messageColumn.getChildCount(); i++) {
             FrameLayout row = (FrameLayout) messageColumn.getChildAt(i);
             row.getChildAt(1).setVisibility(View.GONE);
         }
+    }
+
+    /** 气泡背景（微信绿）；编辑中的气泡加蓝色描边 */
+    private GradientDrawable bubbleBg() {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(COLOR_BUBBLE);
+        bg.setCornerRadius(dp(10));
+        return bg;
+    }
+
+    /** 把指定行的文字回填到输入栏进入编辑态：发送键变蓝色「保存」，气泡加蓝框 */
+    private void startEdit(FrameLayout row) {
+        if (editingRow != null && editingRow != row) {
+            markEditing(editingRow, false);
+        }
+        editingRow = row;
+        markEditing(row, true);
+        TextView tv = (TextView) row.getChildAt(0);
+        input.setText(tv.getText());
+        input.setSelection(input.getText().length());
+        setSendMode(true);
+        hideAllMenus();
+        input.requestFocus();
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+    }
+
+    /** 结束编辑态（保存后、或删除被编辑的消息时）；不改动输入栏内容 */
+    private void cancelEdit() {
+        if (editingRow == null) {
+            return;
+        }
+        markEditing(editingRow, false);
+        editingRow = null;
+        setSendMode(false);
+    }
+
+    /** 发送键两种状态：发送（绿）/ 保存（蓝） */
+    private void setSendMode(boolean editing) {
+        sendBtn.setText(editing ? "保存" : "发送");
+        GradientDrawable sbg = new GradientDrawable();
+        sbg.setColor(editing ? COLOR_EDIT : COLOR_SEND);
+        sbg.setCornerRadius(dp(20));
+        sendBtn.setBackground(sbg);
+    }
+
+    private void markEditing(FrameLayout row, boolean on) {
+        GradientDrawable bg = bubbleBg();
+        if (on) {
+            bg.setStroke((int) dp(2), COLOR_EDIT);
+        }
+        ((TextView) row.getChildAt(0)).setBackground(bg);
     }
 
     /**

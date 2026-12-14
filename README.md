@@ -1,5 +1,7 @@
 # 大字聊天 · BigChat
 
+版本 0.2
+
 一个仿聊天窗口的极简 Android 应用：**打字并显示**。发送后所有文字自动缩放到最佳字号，
 恰好铺满整个消息区，**没有滚动条**，专为视障 / 低视力群体阅读设计。
 
@@ -15,8 +17,10 @@
 - **无滚动条**：消息区不用 ScrollView，文字永远自适应铺满可见区域
 - **自动缩放**：发送后用二分查找求最大字号，使全部气泡总高度恰好充满消息区；
   键盘弹出 / 收起、横竖屏切换时按当前可见区域自动重算（探针 TextView 真实 measure，不裁字）
-- **长按删除**：长按任意气泡弹出红色「删除」按钮，点击即删除该条消息并重算字号；
-  轻点气泡或长按其它气泡会收起删除按钮；删空后恢复占位提示
+- **长按菜单**：长按任意气泡弹出「编辑 / 删除」两个按钮；点「删除」删除该条消息并重算字号；
+  轻点气泡或长按其它气泡会收起菜单；删空后恢复占位提示
+- **编辑消息**：点「编辑」把原文回填到输入栏，发送键变蓝色「保存」，被编辑气泡加蓝框提示；
+  点「保存」后原气泡更新并自动重算字号；编辑中轻点该气泡可取消；删除被编辑的消息会自动退出编辑态
 
 ## 直接使用（预编译 APK）
 
@@ -71,7 +75,9 @@ scrollbars at all — designed for blind / low-vision readers.
 - Tap the input box to invoke the system IME; Enter / send commits the message
 - Auto-fit: binary search for the largest text size that fills the visible area;
   recomputed on keyboard show/hide and rotation (exact `measure()` via a probe view)
-- Long-press a bubble to reveal a red delete button; tap it to remove the message
+- Long-press a bubble to reveal edit / delete buttons; delete removes the message
+- Edit: tap "edit" to load the text back into the input bar (send key turns blue "save");
+  saving updates the bubble and refits; tapping the editing bubble cancels
 
 ## Install
 
